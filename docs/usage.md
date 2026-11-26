@@ -2,6 +2,12 @@
 
 [返回项目首页](../README.md) · [当前运行边界](../README.md#status)
 
+### 连续签到日报提示「积分流水读取失败」
+
+打开失败的 **Daily Streak Report** 运行，在 **Summary** 看账号编号和失败类别。HTTP 401 时先在官网确认登录状态，HTTP 403 时查看官网是否提示访问限制。请求超时或 HTTP 5xx 时可稍后重跑只读日报。若提示配置格式无效，请检查仓库的 `GLADOS_COOKIE` Secret 和 `GLADOS_USER_AGENT` 设置。
+
+日报使用与主程序相同的 Cookie 解析，支持 Cookie 请求头、Cookie-Editor JSON，以及换行或 `&` 分隔的多个账号。某个账号读取失败时，其他账号的结果仍写入摘要，整次运行显示失败。反馈时提供失败类别、配置格式和运行版本即可；Cookie、完整请求头和响应正文请保存在本机。感谢 @goehou 提供原始报错。[Issue #55](https://github.com/lankerr/2026-glados-checkin/issues/55)
+
 本页保留配置参数、图解部署和排障细节。**先选运行模式，再配置凭据**：Actions 定时默认只读；完整签到可能调用默认 `plan500` 自动兑换，不需要时设 `EXCHANGE_PLAN=off`。不要同时启用多个调度器。
 
 > 当前通知的“今日加分”只基于接口返回的前 10 条记录，筛选当天正变动并排除 exchange/refund；不是完整当日流水，也不能与某次请求强行关联。
@@ -442,9 +448,10 @@ python3 checkin.py
 ---
 
 <a id="nixos"></a>
+<a id="nixos"></a>
 ## ❄️ NixOS 服务配置
 
-本项目提供 Nix Flake。**当前模块将 Cookie/推送凭据写入生成的服务环境，可能进入可读的 Nix store；不要直接将真实秘密填入下方演示配置。**本节保留接口参考，不表示已实现安全凭据注入或真实浏览器验收。
+把 Cookie 和推送凭据放在主机上的私有文件中，由 systemd 在服务启动时读取。Nix 配置只需填写该文件的绝对路径字符串。旧版 `cookie` 和推送凭据选项仍可用，但直接填写的值可能进入本机可读的 Nix store。
 
 ### 使用方法 (Flakes)
 
@@ -468,14 +475,8 @@ python3 checkin.py
           # 配置服务
           services.glados-checkin = {
             enable = true;
-            cookie = "gld:sess=xxx; gld:sess.sig=yyy";
-
-            # 【可选】消息推送配置
+            environmentFile = "/run/secrets/glados.env";
             pushLevel = "all"; # 或 "fail_only"
-            pushplusToken = "xxx";
-            serverchanSendkey = "SCT...";
-            telegramBotToken = "yyy";
-            telegramChatId = "zzz";
           };
         })
       ];
@@ -484,7 +485,9 @@ python3 checkin.py
 }
 ```
 
-部署配置后执行 `sudo nixos-rebuild switch --flake .#my-server`，签到任务即会自动注册为 systemd timers。
+在部署系统上准备 `/run/secrets/glados.env`，设为 root 所有、权限 `0600`。每行填一项，如 `GLADOS_COOKIE="你的 Cookie"` 和 `EXCHANGE_PLAN=off`。这个目录通常在重启后清空，请让你的凭据管理器在服务启动前重新提供文件。可选的 `package` 接受提供 `bin/glados-checkin` 的 Nix 软件包。
+
+执行 `sudo nixos-rebuild switch --flake .#my-server` 后，用 `systemctl list-timers glados-checkin.timer` 核对下次运行时间。感谢 @Initsnow 提供模块、软件包覆盖和环境文件方案。[PR #47](https://github.com/lankerr/2026-glados-checkin/pull/47)
 
 ---
 
